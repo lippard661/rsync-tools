@@ -102,6 +102,33 @@
 #     17 May 2026 entry's "already mitigated on OpenBSD" was wrong for the
 #     same reason (an exec'd rsync gets no unveil); that claim came from a
 #     Claude analysis in the session that prompted it.
+# Modified 29 December 2026 by Claude Opus 5.5 at the direction of Jim Lippard
+#   to match the python version's option table as of rsync 3.5.3:
+#   - Allow --delay-symlinks (new in rsync 3.5.2), disabled under
+#     -no-overwrite: it creates its symlinks at the end of the transfer and
+#     replaces whatever has appeared at that name since the --ignore-existing
+#     check.
+#   - Allow --nice (new in rsync 3.5.2) only with a setting that cannot raise
+#     priority: local, local:19, local:idle or local:19/idle (a client's
+#     --nice=remote:N arrives as --nice=local:N). --nice=local:-20 would run
+#     rsync at raised priority, as root under -doas.
+#   The python version's other changes since September 2026 need nothing
+#   here: leading-slash paths already resolve under DIR, --ignore-missing-args
+#   already works (abs_is_under walks up past a missing path), and the
+#   /proc/self/fd pinning fixes do not apply.
+#   - Add -log FILE (python version, rsync 3.5.3): the server rsync writes a
+#     line for every file transferred, with start and summary lines, to FILE.
+#     rrsync passes --rrsync-log-file=FILE, a hidden server-only option in
+#     rsync 3.5.3 and later; rsync itself then refuses FILE if reaching it
+#     passes through DIR (where a client could plant a symlink), if it is not
+#     a regular file, or if the client sent its own --log-file or
+#     --log-file-format, and stops the transfer if FILE cannot be opened.
+#     The client's --log-file is refused while -log is in force. -log is
+#     refused when DIR is / and with RSYNC_PRE35; an older rsync (3.5.0 on
+#     pve) rejects the option, so the transfer fails rather than running
+#     unlogged. A relative FILE is taken from the directory rrsync is started
+#     in (the user's home under sshd). Under -doas the option appears in the
+#     command line doas logs and matches.
 #
 # NOTE: rsync 3.5.0 portable hardening (skipped on pre-3.5 hosts, where these flags
 # do not exist). Both matter on EVERY platform: the exec'd rsync does not
@@ -164,14 +191,14 @@ use constant LOCK_WAIT => 60;
 use constant RSYNC_PRE35 => 0;
 
 my $Usage = <<EOM;
-Usage: rrsync [-ro | -wo] [-doas] [-absolute] [-munge] [-no-del] [-no-lock] [-no-overwrite] [-help] DIR
+Usage: rrsync [-ro | -wo] [-doas] [-absolute] [-munge] [-no-del] [-no-lock] [-no-overwrite] [-log FILE] [-help] DIR
 Use 'command="$0 [options] DIR"'
 	in front of lines in $ENV{HOME}/.ssh/authorized_keys
 EOM
 
 # parse rrsync command line
 my $arg;
-our ($doas, $ro, $wo, $munge, $no_del, $no_lock, $no_overwrite, $absolute, $subdir);
+our ($doas, $ro, $wo, $munge, $no_del, $no_lock, $no_overwrite, $absolute, $subdir, $xfer_log);
 while (@ARGV) {
     $arg = shift;
     if ($arg eq '-doas') { # -doas = use doas
@@ -200,6 +227,11 @@ while (@ARGV) {
     elsif ($arg eq '-absolute') { # -absolute = allow transfer args to use absolute server paths under DIR
 	$absolute = 1;
     }
+    elsif ($arg eq '-log') { # -log FILE = server rsync logs every transfer to FILE
+	die "$0: error: -log needs a FILE\n$Usage" unless @ARGV;
+	$xfer_log = shift;
+	die "$0: error: empty -log FILE\n" if $xfer_log eq '';
+    }
     elsif ($arg eq '-help') { # -help = die with usage msg
 	die "$Usage\n";
     }
@@ -221,6 +253,15 @@ die "$0: Restricted directory does not exist!\n"
 my $subdir_slash = $subdir eq '/' ? '/' : "$subdir/";
 
 die "$0: -ro and -wo are mutually exclusive\n" if ($ro && $wo);
+if (defined $xfer_log) {
+    die "$0: -log cannot be used when DIR is /\n" if $subdir eq '/';
+    die "$0: -log needs rsync 3.5.3 or later (RSYNC_PRE35 is set)\n" if RSYNC_PRE35;
+    # rsync opens FILE after the chdir into DIR, so make it absolute here.
+    if ($xfer_log !~ m{^/}) {
+	my $cwd = Cwd::getcwd() // die "$0: cannot get current directory for -log: $!\n";
+	$xfer_log = "$cwd/$xfer_log";
+    }
+}
 
 # The client uses "rsync -av -e ssh src/ server:dir/", and sshd on the server
 # executes this program when .ssh/authorized_keys has 'command="..."'.
@@ -293,7 +334,8 @@ our $short_with_num = '@B'; # DO NOT REMOVE ANY
 
 # To disable a long-named option, change its value to a -1.  The values mean:
 # 0 = the option has no arg; 1 = the arg doesn't need any checking; 2 = only
-# check the arg when receiving; and 3 = always check the arg.
+# check the arg when receiving; 3 = always check the arg; and 4 = allow only a
+# non-elevating --nice setting.
 our %long_opt = (
   'append' => 0,
   'backup-dir' => 2,
@@ -310,6 +352,7 @@ our %long_opt = (
   'copy-unsafe-links' => 0,
   'daemon' => -1,
   'debug' => -1,
+  'delay-symlinks' => 0,
   'delay-updates' => 0,
   'delete' => 0,
   'delete-after' => 0,
@@ -350,6 +393,7 @@ our %long_opt = (
   'msgs2stderr' => 0,
   'munge-links' => 0,
   'new-compress' => 0,
+  'nice' => 4,
   'no-implied-dirs' => 0,
   'no-msgs2stderr' => 0,
   'no-munge-links' => -1,
@@ -405,6 +449,7 @@ if ($no_overwrite) {
     $long_opt{'backup-dir'}    = -1;
     $long_opt{'partial-dir'}   = -1;
     $long_opt{'delay-updates'} = -1;
+    $long_opt{'delay-symlinks'} = -1;
     $long_opt{'log-file'}      = -1;
     $short_disabled .= 'b';
 }
@@ -415,7 +460,7 @@ if ($short_disabled ne '') {
 $short_no_arg = "[$short_no_arg]" if length($short_no_arg) > 1;
 $short_with_num = "[$short_with_num]" if length($short_with_num) > 1;
 
-$long_opt{'log-file'} = -1 if ($ro);
+$long_opt{'log-file'} = -1 if ($ro || defined $xfer_log);
 $long_opt{'sender'} = -1 if ($wo || !$am_sender);
 
 if ($no_del) {
@@ -571,6 +616,9 @@ unless (RSYNC_PRE35) {
     push (@opts, '--drop-D') if ($subdir ne '/' && !$am_sender);
 }
 
+# -log FILE: rsync 3.5.3+ opens FILE itself, refusing a route through DIR.
+push (@opts, '--rrsync-log-file=' . $xfer_log) if (defined $xfer_log);
+
 if ($write_log) {
     my ($ss,$mm,$hh,$day,$month,$year) = (localtime)[0,1,2,3,4,5];
     $month += 1;
@@ -632,6 +680,12 @@ sub check_arg
 	die "$0: a write-only server cannot read a remote --files-from path\n" if $wo;
     }
     $arg =~ s/\\(.)/$1/g;
+    if ($type == 4) {
+	# --nice: only settings that lower priority (python version's rule).
+	die "$0: unsafe --nice setting: $arg\n"
+	    unless $arg =~ /\Alocal(?::(?:19(?:\/idle)?|idle))?\z/i;
+	return $arg;
+    }
     if ($subdir ne '/' && ($type == 3 || ($type == 2 && !$am_sender))) {
 	$arg =~ s#//+#/#g;
 	die "Do not use .. in --$opt; anchor the path at the root of your restricted dir.\n"

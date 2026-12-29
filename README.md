@@ -158,12 +158,15 @@ these additions:
 
 Options: `-ro` (read-only), `-wo` (write-only), `-munge` (store symlinks
 munged, so a pushed link cannot point outside the directory), `-no-del`,
-`-no-lock`, `-no-overwrite`, `-absolute`, `-doas`. Recommended: `-ro` for
+`-no-lock`, `-no-overwrite`, `-absolute`, `-doas`, `-log FILE`. Recommended: `-ro` for
 backup keys (rsnapshot), and `-wo -munge` for keys that only push (for example
 distribute.pl's).
 
-rrsync logs to `~_rsyncu/rrsync.log` only if that file already exists; create
-it, owned by `_rsyncu` and mode 0600, to turn logging on.
+rrsync (without `-log`) logs to `~_rsyncu/rrsync.log` only if that file already exists; create
+it, owned by `_rsyncu` and mode 0600, to turn logging on. With `-log FILE`, will log every
+transfer to the specified file (requires rsync 3.5.3 or later); FILE should be owned and
+writable by `_rsyncu` unless `-doas` is used, in which case it only needs to be owned and
+writable by root.
 
 **Usage in authorized_keys**:
 ```

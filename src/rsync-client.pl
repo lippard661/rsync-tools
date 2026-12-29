@@ -145,6 +145,7 @@
 #      code behind it and needs none: rsync does not forward --confine-root
 #      from client to server, so a --confine-root in rsync-options only
 #      confines the client's own rsync.
+# Modified 2026-12-29 by Jim Lippard to support rsync 3.5.3 options.
 #
 # NOTE:
 # rsync 3.5.0 portable hardening (skipped on pre-3.5 hosts). The exec'd rsync
@@ -407,7 +408,8 @@ my @POSSIBLE_SERVER_OPTIONS = ('-vlogDtprz',
 			       '-vlogDtprze.iLfxC',
 			       '-vlogDtprze.iLfxCIvu',
 			       '-vlogDtprze.iLsfxCIvu',
-			       '-vlogDtprze.LsfxCIvu');
+			       '-vlogDtprze.LsfxCIvu',
+			       '-vlogDtprze.iLsfxCIvuT');
 # The "R" option is for --relative; the e.[i] options only appear after rsync 3.0.; .f only in rsync 3.0.7+
 # I probably haven't made this work for 3.0 uses of --relative.
 # The "L" option appeared with rsync 3.0.8.

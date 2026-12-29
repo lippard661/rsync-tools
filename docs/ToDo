@@ -147,6 +147,10 @@ dirlist function could stand to do some validation.
 
 FEATURES TO ADD:
 
+(Done 29 December 2026) Add rsync 3.5.3 support to rsync-server.pl (T and t flag)
+and rrsync (--delay-symlinks and --nice to options list; -log option
+for parity with latest python rrsync).
+
 (Done 13 August 2026): rsync-server.pl: inject --confine-root settings
 on server side for rsync versions 3.5.0+ (on by default, turned off
 by change of constant value in code).

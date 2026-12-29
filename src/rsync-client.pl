@@ -409,7 +409,8 @@ my @POSSIBLE_SERVER_OPTIONS = ('-vlogDtprz',
 			       '-vlogDtprze.iLfxCIvu',
 			       '-vlogDtprze.iLsfxCIvu',
 			       '-vlogDtprze.LsfxCIvu',
-			       '-vlogDtprze.iLsfxCIvuT');
+			       '-vlogDtprze.iLsfxCIvuT',
+			       '-vlogDtprze.iLsfxCIvut');
 # The "R" option is for --relative; the e.[i] options only appear after rsync 3.0.; .f only in rsync 3.0.7+
 # I probably haven't made this work for 3.0 uses of --relative.
 # The "L" option appeared with rsync 3.0.8.

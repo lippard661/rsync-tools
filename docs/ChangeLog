@@ -161,3 +161,7 @@
 	- pledge/unveil: drop wpath/cpath and the /altroot rwc unveil. The
 	script itself only reads (rsync, mount and umount are exec'd and
 	are not confined by its unveil); unveil / r covers its reads.
+29 December 2026:
+	rsync-server.pl: Add T and t flags for rsync 3.5.3 support.
+	rrsync: add --delay-symlinks and --nice for rsync 3.5.3. support,
+	add -log.
